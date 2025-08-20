@@ -1,6 +1,10 @@
 # Vue LangGraph Chat
 
 A modern Vue.js chat component for communicating with LangGraph Cloud, inspired by assistant-ui but built with Vue 3 and Tailwind CSS.
+<div style="display: flex; gap: 20px; justify-content: center;">
+  <img src="docs/intro.png" alt="Introduction Screen" style="max-width: 45%; height: auto;">
+  <img src="docs/chat.png" alt="Chat Interface" style="max-width: 45%; height: auto;">
+</div>
 
 ## Features
 
