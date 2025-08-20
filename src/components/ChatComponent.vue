@@ -25,7 +25,22 @@
             >
               Assistant
             </div>
+            <div
+              v-if="message.role === 'tool'"
+              class="font-medium text-gray-700 mb-1"
+            >
+              Tool: {{ message.name }}
+            </div>
             <div v-html="formatMessage(message.content)"></div>
+            
+            <!-- Display tool calls -->
+            <div v-if="message.tool_calls && message.tool_calls.length > 0" class="mt-2">
+              <div class="text-xs text-gray-500 mb-1">Tool Calls:</div>
+              <div v-for="toolCall in message.tool_calls" :key="toolCall.id" class="bg-gray-50 p-2 rounded text-xs">
+                <div class="font-medium">{{ toolCall.name }}</div>
+                <div class="text-gray-600">Args: {{ JSON.stringify(toolCall.args, null, 2) }}</div>
+              </div>
+            </div>
           </div>
           <div class="text-xs opacity-70 mt-1">
             {{ formatTime(message.timestamp) }}
@@ -84,6 +99,11 @@ import { ref, onMounted, nextTick, watch } from "vue";
 import { Client } from "@langchain/langgraph-sdk";
 import type { ChatMessage, LangGraphClient } from "../types/chat";
 
+// Component name for debugging
+defineOptions({
+  name: 'ChatComponent'
+});
+
 interface Props {
   langGraphUrl: string;
   sessionId: string;
@@ -99,6 +119,7 @@ const messageInput = ref<HTMLTextAreaElement | null>(null);
 const langGraphClient = ref<LangGraphClient | null>(null);
 const threadId = ref("");
 const assistantId = ref("");
+const processedMessageIds = ref(new Set<string>());
 
 // Initialize LangGraph client
 const initializeClient = async (): Promise<void> => {
@@ -143,11 +164,11 @@ const initializeClient = async (): Promise<void> => {
 const sendMessage = async () => {
   if (!inputMessage.value.trim() || isLoading.value) return;
 
-  const userMessage = {
-    role: "user",
-    content: inputMessage.value.trim(),
-    timestamp: new Date(),
-  };
+        const userMessage: ChatMessage = {
+        role: "user",
+        content: inputMessage.value.trim(),
+        timestamp: new Date(),
+      };
 
   messages.value.push(userMessage);
   const currentMessage = inputMessage.value.trim();
@@ -178,39 +199,54 @@ const sendMessage = async () => {
       }
     );
 
-    // Create a placeholder for the assistant response
-    const assistantMessage = {
-      role: "assistant",
-      content: "",
-      timestamp: new Date(),
-    };
-    messages.value.push(assistantMessage);
+    // No placeholder needed - we'll create messages as they come
 
     // Process the stream
     for await (const chunk of streamResponse) {
       if (chunk.event === "values" && chunk.data && chunk.data.messages) {
-        const messages = chunk.data.messages;
-        const aiMessages = messages.filter((msg) => msg.type === "ai");
-        if (aiMessages.length > 0) {
-          const latestAiMessage = aiMessages[aiMessages.length - 1];
-          if (latestAiMessage.content) {
-            assistantMessage.content = latestAiMessage.content;
+        const streamMessages = chunk.data.messages;
+        
+        // Only process new messages that haven't been seen before
+        for (const message of streamMessages) {
+          if (processedMessageIds.value.has(message.id)) {
+            continue; // Skip already processed messages
+          }
+          
+          processedMessageIds.value.add(message.id);
+          
+          if (message.type === "ai") {
+            // Create a new assistant message for each AI response
+            const assistantMessage: ChatMessage = {
+              role: "assistant",
+              content: message.content || "",
+              timestamp: new Date(),
+              tool_calls: message.tool_calls || undefined
+            };
+            messages.value.push(assistantMessage);
+          } else if (message.type === "tool") {
+            // Add tool response as a separate message
+            const toolMessage: ChatMessage = {
+              role: "tool",
+              content: message.content,
+              timestamp: new Date(),
+              name: message.name || undefined,
+              tool_call_id: message.tool_call_id,
+              status: message.status
+            };
+            messages.value.push(toolMessage);
           }
         }
       }
     }
 
-    // If no content was received, add a default message
-    if (!assistantMessage.content) {
-      assistantMessage.content = "No response received from the assistant.";
-    }
+            // No need to check for empty content since we create messages as they come
   } catch (error) {
     console.error("Error sending message:", error);
 
-    const errorMessage = {
+    const errorMessage: ChatMessage = {
       role: "assistant",
       content: `Error: ${
-        error.message || "Failed to get response from LangGraph"
+        error instanceof Error ? error.message : "Failed to get response from LangGraph"
       }`,
       timestamp: new Date(),
     };
