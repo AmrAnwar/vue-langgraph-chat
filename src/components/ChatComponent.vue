@@ -122,7 +122,6 @@ const messageInput = ref<HTMLTextAreaElement | null>(null);
 const langGraphClient = ref<Client | null>(null);
 const threadId = ref("");
 const assistantId = ref("");
-const processedMessageIds = ref(new Set<string>());
 
 // Initialize LangGraph client
 const initializeClient = async (): Promise<void> => {
@@ -134,7 +133,7 @@ const initializeClient = async (): Promise<void> => {
       langGraphClient.value = new Client({
         apiUrl: props.langGraphUrl,
         defaultHeaders: {
-          Authorization: "Bearer eyJhbGciOiJIUzM4NCJ9.eyJhdWQiOiJcL2FwaVwvdjFcL2F1dGhlbnRpY2F0aW9uIiwic3ViIjoidXNlcjU2QGxvY2FsaG9zdCIsImFwaV9rZXkiOiIzN2l2SmZqNjRCOXN1eUZsU3Y3RjE0d05iMm5majU1NHE5bHBodHU2IiwiZXNjLnVzZXIiOjU2LCJlc2Mub3JnIjo0NCwiZXNjLm9yZ05hbWUiOiJlbW5pZnk1NTUiLCJpc3MiOiJzcGMtZnJvbnRlbmQwMDFAc3BjLWZyb250ZW5kIiwiZXhwIjoxNzU2MzI5ODg0LCJpYXQiOjE3NTU3MjUwODQsImVzYy5yb2xlcyI6WzFdfQ.KaaXmcjl12RzPx0Z056eEX7DM0DqQGRNo5XA8hFt9uQsXXsfLGinmWt9rkZPLkF2",
+            // TODO:  add default headers here
         },
       });
       console.log("Using custom API URL:", props.langGraphUrl);
@@ -194,9 +193,7 @@ const sendMessage = async () => {
         streamMode: ["messages"],
         config: {
           configurable: {
-            thread_id: threadId.value,
-            auth_token: "eyJhbGciOiJIUzM4NCJ9.eyJhdWQiOiJcL2FwaVwvdjFcL2F1dGhlbnRpY2F0aW9uIiwic3ViIjoidXNlcjU2QGxvY2FsaG9zdCIsImFwaV9rZXkiOiIzN2l2SmZqNjRCOXN1eUZsU3Y3RjE0d05iMm5majU1NHE5bHBodHU2IiwiZXNjLnVzZXIiOjU2LCJlc2Mub3JnIjo0NCwiZXNjLm9yZ05hbWUiOiJlbW5pZnk1NTUiLCJpc3MiOiJzcGMtZnJvbnRlbmQwMDFAc3BjLWZyb250ZW5kIiwiZXhwIjoxNzU2MzI5ODg0LCJpYXQiOjE3NTU3MjUwODQsImVzYy5yb2xlcyI6WzFdfQ.KaaXmcjl12RzPx0Z056eEX7DM0DqQGRNo5XA8hFt9uQsXXsfLGinmWt9rkZPLkF2",
-            api_host: "https://api-staging.dev.emnify.io",
+            // TODO:  add configurable here
           },
         },
         input: { messages: langGraphMessages },
