@@ -25,12 +25,6 @@
             >
               Assistant
             </div>
-            <div
-              v-if="message.role === 'tool'"
-              class="font-medium text-gray-700 mb-1"
-            >
-              Tool: {{ message.name }}
-            </div>
             <div v-html="formatMessage(message.content)"></div>
             
             <!-- Display tool calls -->
@@ -39,6 +33,16 @@
               <div v-for="toolCall in message.tool_calls" :key="toolCall.id" class="bg-gray-50 p-2 rounded text-xs">
                 <div class="font-medium">{{ toolCall.name }}</div>
                 <div class="text-gray-600">Args: {{ JSON.stringify(toolCall.args, null, 2) }}</div>
+              </div>
+            </div>
+            
+            <!-- Display tool responses -->
+            <div v-if="message.tool_responses && message.tool_responses.length > 0" class="mt-2">
+              <div class="text-xs text-gray-500 mb-1">Tool Responses:</div>
+              <div v-for="toolResponse in message.tool_responses" :key="toolResponse.tool_call_id" class="bg-blue-50 p-2 rounded text-xs">
+                <div class="font-medium text-blue-700">{{ toolResponse.name }}</div>
+                <div class="text-blue-600">{{ toolResponse.content }}</div>
+                <div v-if="toolResponse.status" class="text-xs text-blue-500 mt-1">Status: {{ toolResponse.status }}</div>
               </div>
             </div>
           </div>
@@ -97,9 +101,8 @@
 <script setup lang="ts">
 import { ref, onMounted, nextTick, watch } from "vue";
 import { Client } from "@langchain/langgraph-sdk";
-import type { ChatMessage, LangGraphClient } from "../types/chat";
+import type { ChatMessage } from "../types/chat";
 
-// Component name for debugging
 defineOptions({
   name: 'ChatComponent'
 });
@@ -116,7 +119,7 @@ const inputMessage = ref("");
 const isLoading = ref(false);
 const messagesContainer = ref<HTMLElement | null>(null);
 const messageInput = ref<HTMLTextAreaElement | null>(null);
-const langGraphClient = ref<LangGraphClient | null>(null);
+const langGraphClient = ref<Client | null>(null);
 const threadId = ref("");
 const assistantId = ref("");
 const processedMessageIds = ref(new Set<string>());
@@ -136,7 +139,7 @@ const initializeClient = async (): Promise<void> => {
       });
       console.log("Using custom API URL:", props.langGraphUrl);
     } else {
-      langGraphClient.value = new Client() as LangGraphClient;
+      langGraphClient.value = new Client();
       console.log("Using default localhost URL");
     }
 
@@ -188,6 +191,7 @@ const sendMessage = async () => {
       threadId.value,
       assistantId.value,
       {
+        streamMode: ["messages"],
         config: {
           configurable: {
             thread_id: threadId.value,
@@ -202,38 +206,61 @@ const sendMessage = async () => {
     // No placeholder needed - we'll create messages as they come
 
     // Process the stream
+    let currentAssistantMessageIndex: number | null = null;
+    
     for await (const chunk of streamResponse) {
-      if (chunk.event === "values" && chunk.data && chunk.data.messages) {
-        const streamMessages = chunk.data.messages;
+      if ((chunk.event === "messages/partial" || chunk.event === "messages/complete") && chunk.data) {
+        const streamMessages = chunk.data;
         
-        // Only process new messages that haven't been seen before
+        // Process each message in the chunk
         for (const message of streamMessages) {
-          if (processedMessageIds.value.has(message.id)) {
-            continue; // Skip already processed messages
-          }
-          
-          processedMessageIds.value.add(message.id);
-          
           if (message.type === "ai") {
-            // Create a new assistant message for each AI response
-            const assistantMessage: ChatMessage = {
-              role: "assistant",
-              content: message.content || "",
-              timestamp: new Date(),
-              tool_calls: message.tool_calls || undefined
-            };
-            messages.value.push(assistantMessage);
+            // Check if this is a new message by comparing IDs
+            let isNewMessage = currentAssistantMessageIndex === null;
+            if (currentAssistantMessageIndex !== null) {
+              const currentMessage = messages.value[currentAssistantMessageIndex];
+              isNewMessage = currentMessage.id !== message.id;
+            }
+            
+            if (isNewMessage) {
+              // Create new assistant message
+              const newAssistantMessage: ChatMessage = {
+                role: "assistant",
+                content: message.content || "",
+                timestamp: new Date(),
+                tool_calls: message.tool_calls || undefined,
+                id: message.id
+              };
+              messages.value.push(newAssistantMessage);
+              currentAssistantMessageIndex = messages.value.length - 1;
+              console.log("Created new assistant message:", message.id);
+            } else if (currentAssistantMessageIndex !== null) {
+              // Update the existing message content
+              messages.value[currentAssistantMessageIndex] = {
+                ...messages.value[currentAssistantMessageIndex],
+                content: message.content || "",
+                tool_calls: message.tool_calls || undefined
+              };
+              console.log("Updated existing message content:", message.content);
+            }
           } else if (message.type === "tool") {
-            // Add tool response as a separate message
-            const toolMessage: ChatMessage = {
-              role: "tool",
-              content: message.content,
-              timestamp: new Date(),
-              name: message.name || undefined,
-              tool_call_id: message.tool_call_id,
-              status: message.status
-            };
-            messages.value.push(toolMessage);
+            // Add tool response to the current assistant message
+            if (currentAssistantMessageIndex !== null) {
+              const currentMessage = messages.value[currentAssistantMessageIndex];
+              const toolResponses = currentMessage.tool_responses || [];
+              toolResponses.push({
+                content: message.content,
+                name: message.name || "",
+                tool_call_id: message.tool_call_id,
+                status: message.status
+              });
+              
+              messages.value[currentAssistantMessageIndex] = {
+                ...currentMessage,
+                tool_responses: toolResponses
+              };
+              console.log("Added tool response:", message.name);
+            }
           }
         }
       }
